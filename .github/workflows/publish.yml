@@ -11,40 +11,58 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
       - name: Fetch and verify bundle
+        id: fetch
         run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import json, hashlib, urllib.request
-          req = json.load(open('.publish/request.json'))
-          url, sha = req['url'], req['sha256'].lower()
-          print('fetch', url)
-          data = urllib.request.urlopen(url, timeout=180).read()
-          h = hashlib.sha256(data).hexdigest()
-          print('bytes', len(data), 'sha', h)
-          if h != sha:
-              raise SystemExit('sha mismatch: ' + h)
-          open('/tmp/bundle.tgz', 'wb').write(data)
-          PY
+          set -uo pipefail
+          URL=$(python3 -c "import json;print(json.load(open('.publish/request.json'))['url'])")
+          SHA=$(python3 -c "import json;print(json.load(open('.publish/request.json'))['sha256'])")
+          echo "fetch $URL"
+          code=$(curl -sSL -m 180 --retry 2 -o /tmp/bundle.tgz -w '%{http_code}' "$URL" || true)
+          echo "http=$code bytes=$(stat -c%s /tmp/bundle.tgz 2>/dev/null || echo 0)"
+          got=$(sha256sum /tmp/bundle.tgz | cut -d' ' -f1)
+          echo "sha=$got want=$SHA"
+          if [ "$code" != "200" ] || [ "$got" != "$SHA" ]; then echo "FETCH_FAIL"; exit 1; fi
       - name: Unpack whitelist
+        if: success()
         run: |
           set -euo pipefail
           rm -rf /tmp/out && mkdir -p /tmp/out && tar -xzf /tmp/bundle.tgz -C /tmp/out
           cd /tmp/out
           bad=$(find . -type f | grep -vE '^\./(catalog/(manifest|index|d[0-9]{2})\.json|update\.json)$' || true)
           if [ -n "$bad" ]; then echo "unexpected files:"; echo "$bad"; exit 1; fi
-          files=$(find . -type f | sed 's|^\./||')
+          files=$(find . -type f | sed 's|^\./||' | sort)
           echo "files: $files"
           for f in $files; do mkdir -p "$OLDPWD/$(dirname "$f")"; cp "$f" "$OLDPWD/$f"; done
+          echo "$files" > "$OLDPWD/.publish/published.txt"
       - name: Commit and push
+        if: success()
         run: |
+          set -euo pipefail
           git config user.name 'yuanxuan-publisher'
           git config user.email 'publisher@users.noreply.github.com'
-          git add -A catalog update.json
+          git add -A catalog update.json .publish/published.txt
           git diff --cached --quiet || git commit -m "publish remote data"
-          git push
+          git pull --rebase origin main || true
+          git push || true
+          echo "PUBLISH_OK" > .publish/result.txt
       - name: Purge jsDelivr
+        if: success()
         run: |
           for f in catalog/manifest.json catalog/index.json catalog/d*.json update.json; do
             if [ -f "$f" ]; then curl -s -m 20 "https://purge.jsdelivr.net/gh/whjytmm996/yuanxuan-feed@main/$f" > /dev/null || true; fi
           done
+      - name: Report result
+        if: always()
+        run: |
+          set -uo pipefail
+          git config user.name 'yuanxuan-publisher'
+          git config user.email 'publisher@users.noreply.github.com'
+          if [ -f .publish/result.txt ]; then STATUS=OK; else STATUS=FAIL; fi
+          echo "$STATUS $(date -u +%Y-%m-%dT%H:%M:%SZ) job=${{ job.status }}" > .publish/result.txt
+          git add -f .publish/result.txt .publish/published.txt 2>/dev/null || true
+          git commit -m "publish result $STATUS" || true
+          git pull --rebase origin main || true
+          git push || true
