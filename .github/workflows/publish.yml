@@ -27,43 +27,44 @@ jobs:
           echo "sha=$got want=$SHA"
           if [ "$code" != "200" ] || [ "$got" != "$SHA" ]; then echo "FETCH_FAIL"; exit 1; fi
       - name: Unpack whitelist
-        if: success()
         run: |
           set -euo pipefail
           rm -rf /tmp/out && mkdir -p /tmp/out && tar -xzf /tmp/bundle.tgz -C /tmp/out
+          REPO="$PWD"
           cd /tmp/out
           bad=$(find . -type f | grep -vE '^\./(catalog/(manifest|index|d[0-9]{2})\.json|update\.json)$' || true)
           if [ -n "$bad" ]; then echo "unexpected files:"; echo "$bad"; exit 1; fi
           files=$(find . -type f | sed 's|^\./||' | sort)
           echo "files: $files"
-          for f in $files; do mkdir -p "$OLDPWD/$(dirname "$f")"; cp "$f" "$OLDPWD/$f"; done
-          echo "$files" > "$OLDPWD/.publish/published.txt"
+          for f in $files; do mkdir -p "$REPO/$(dirname "$f")"; cp "$f" "$REPO/$f"; done
+          echo "$files" > "$REPO/.publish/published.txt"
       - name: Commit and push
-        if: success()
         run: |
           set -euo pipefail
           git config user.name 'yuanxuan-publisher'
           git config user.email 'publisher@users.noreply.github.com'
-          git add -A catalog update.json .publish/published.txt
-          git diff --cached --quiet || git commit -m "publish remote data"
-          git pull --rebase origin main || true
-          git push || true
+          git add -A catalog .publish/published.txt
+          if [ -f update.json ]; then git add -f update.json; fi
+          git diff --cached --quiet && { echo 'nothing changed'; } || git commit -m "publish remote data"
+          git pull --rebase origin main
+          printf 'OK %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > .publish/result.txt
+          git add -f .publish/result.txt
+          git commit -m "publish result OK"
+          git push origin main
       - name: Purge jsDelivr
-        if: success()
         run: |
-          for f in catalog/manifest.json catalog/index.json catalog/d*.json update.json; do
+          for f in catalog/manifest.json catalog/index.json catalog/d*.json update.json .publish/result.txt; do
             if [ -f "$f" ]; then curl -s -m 20 "https://purge.jsdelivr.net/gh/whjytmm996/yuanxuan-feed@main/$f" > /dev/null || true; fi
           done
-      - name: Report result
-        if: always()
+      - name: Report failure
+        if: failure()
         run: |
           set -uo pipefail
           git config user.name 'yuanxuan-publisher'
           git config user.email 'publisher@users.noreply.github.com'
-          if [ "${{ job.status }}" = "success" ]; then STATUS=OK; else STATUS=FAIL; fi
-          D=$(tail -c 700 /tmp/fetch.log 2>/dev/null | tr '\n' ' ' | tr -d '\r')
-          printf '%s %s job=%s | %s\n' "$STATUS" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${{ job.status }}" "$D" > .publish/result.txt
-          git add -f .publish/result.txt .publish/published.txt 2>/dev/null || true
-          git commit -m "publish result $STATUS" || true
+          D=$(tail -c 600 /tmp/fetch.log 2>/dev/null | tr '\n' ' ' | tr -d '\r')
+          printf 'FAIL %s | %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$D" > .publish/result.txt
+          git add -f .publish/result.txt
+          git commit -m "publish result FAIL" || true
           git pull --rebase origin main || true
-          git push || true
+          git push origin main || true
