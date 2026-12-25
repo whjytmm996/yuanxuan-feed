@@ -12,3 +12,4 @@ catalog/d10.json
 catalog/d11.json
 catalog/index.json
 catalog/manifest.json
+update.json
