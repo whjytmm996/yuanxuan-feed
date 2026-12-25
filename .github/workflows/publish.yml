@@ -17,6 +17,7 @@ jobs:
         id: fetch
         run: |
           set -uo pipefail
+          exec > >(tee /tmp/fetch.log) 2>&1
           URL=$(python3 -c "import json;print(json.load(open('.publish/request.json'))['url'])")
           SHA=$(python3 -c "import json;print(json.load(open('.publish/request.json'))['sha256'])")
           echo "fetch $URL"
@@ -47,7 +48,6 @@ jobs:
           git diff --cached --quiet || git commit -m "publish remote data"
           git pull --rebase origin main || true
           git push || true
-          echo "PUBLISH_OK" > .publish/result.txt
       - name: Purge jsDelivr
         if: success()
         run: |
@@ -60,8 +60,9 @@ jobs:
           set -uo pipefail
           git config user.name 'yuanxuan-publisher'
           git config user.email 'publisher@users.noreply.github.com'
-          if [ -f .publish/result.txt ]; then STATUS=OK; else STATUS=FAIL; fi
-          echo "$STATUS $(date -u +%Y-%m-%dT%H:%M:%SZ) job=${{ job.status }}" > .publish/result.txt
+          if [ "${{ job.status }}" = "success" ]; then STATUS=OK; else STATUS=FAIL; fi
+          D=$(tail -c 700 /tmp/fetch.log 2>/dev/null | tr '\n' ' ' | tr -d '\r')
+          printf '%s %s job=%s | %s\n' "$STATUS" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${{ job.status }}" "$D" > .publish/result.txt
           git add -f .publish/result.txt .publish/published.txt 2>/dev/null || true
           git commit -m "publish result $STATUS" || true
           git pull --rebase origin main || true
