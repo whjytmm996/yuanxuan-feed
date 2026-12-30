@@ -51,10 +51,26 @@ jobs:
           git add -f .publish/result.txt
           git commit -m "publish result OK"
           git push origin main
+      - name: Sync update.json to live branch
+        run: |
+          set -euo pipefail
+          if [ ! -f update.json ]; then echo 'no update.json, skip'; exit 0; fi
+          cp update.json /tmp/update.latest.json
+          git fetch origin live
+          git checkout -q -B live origin/live
+          cp /tmp/update.latest.json update.json
+          git add -f update.json
+          if git diff --cached --quiet; then echo 'live update.json unchanged'; else
+            git commit -q -m "publish update.json to live branch"
+            git push origin live
+          fi
       - name: Purge jsDelivr
         run: |
           for f in catalog/manifest.json catalog/index.json catalog/d*.json update.json .publish/result.txt; do
             if [ -f "$f" ]; then curl -s -m 20 "https://purge.jsdelivr.net/gh/whjytmm996/yuanxuan-feed@main/$f" > /dev/null || true; fi
+          done
+          for f in update.json; do
+            curl -s -m 20 "https://purge.jsdelivr.net/gh/whjytmm996/yuanxuan-feed@live/$f" > /dev/null || true
           done
       - name: Report failure
         if: failure()
