@@ -21,7 +21,7 @@ PRIV = os.environ.get('YX_SIGN_KEY_PATH', '/tmp/yx_sign_priv.pem')
 PUB = os.path.join(ROOT, 'keystore', 'live-signing-public.pem')
 KEY_ID = 'yx-live-1'
 BUCKETS = 12
-REL_SUMMARY_KEYS = ['tag', 'tagDisplay', 'versionName', 'versionCode', 'publishedAt', 'floating', 'apkCount', 'sizeText']
+REL_SUMMARY_KEYS = ['tag', 'tagDisplay', 'versionName', 'versionCode', 'publishedAt', 'floating', 'apkCount', 'sizeText', 'package']
 
 
 def jdump(o):

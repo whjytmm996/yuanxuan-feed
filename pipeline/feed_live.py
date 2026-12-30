@@ -39,7 +39,7 @@ def main():
         'week': {'start': start.isoformat(), 'end': today.isoformat(),
                  'label': '%02d.%02d – %02d.%02d' % (start.month, start.day, today.month, today.day)},
         'windowDays': 7,
-        'method': 'GitHub 星标快照 7 天差分（每 6 小时自动刷新）· 严选条目实时叠加',
+        'method': 'GitHub 星标日快照差分（每 6 小时自动刷新）· 严选条目实时叠加',
         'items': items,
     }
     raw, env = feed_publish.sign_envelope(payload, now)

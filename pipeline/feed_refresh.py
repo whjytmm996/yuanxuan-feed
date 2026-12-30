@@ -436,9 +436,17 @@ def parse_date(s):
         return None
 
 
-def weekly_delta(aid, stars_now, created, hist, old_delta, old_days):
-    """hist: {date_iso: {id: stars}}（不含今天）"""
-    cand = []
+def weekly_delta(aid, stars_now, created, hist, old):
+    """hist: {date_iso: {id: stars}}（不含今天）。返回 dict：
+      weeklyDelta 真实周增（span 6..11 天）或按日均折算的估算周增（span 2..5 天，deltaEst=True）
+      deltaDays   实际快照跨度天数
+      deltaRaw    实际快照差分
+      deltaEst    是否折算值
+    规则：优先选 6..11 天里跨度最小的快照（真实周增）；否则选 2..5 天里跨度最大的快照按 7 天折算；
+    不再把新建仓库的总 Star 当作周增（避免新库污染周榜）。
+    """
+    old = old or {}
+    cands = []
     for d, m in hist.items():
         if aid not in m:
             continue
@@ -446,17 +454,22 @@ def weekly_delta(aid, stars_now, created, hist, old_delta, old_days):
         if not dd:
             continue
         span = (TODAY - dd).days
-        if 6 <= span <= 11:
-            cand.append((span, d, m[aid]))
-    if cand:
-        span, d, old = min(cand)
-        delta = int(stars_now) - int(old)
+        if 2 <= span <= 11:
+            cands.append((span, d, int(m[aid])))
+    actual = [c for c in cands if c[0] >= 6]
+    if actual:
+        span, d, old_stars = min(actual)
+        delta = int(stars_now) - old_stars
         if delta >= 0:
-            return delta, span
-    cd = parse_date(created) if created else None
-    if cd and (TODAY - cd).days <= 10:
-        return int(stars_now), max((TODAY - cd).days, 1)
-    return old_delta, old_days
+            return {'weeklyDelta': delta, 'deltaDays': span, 'deltaRaw': delta, 'deltaEst': False}
+    est = [c for c in cands if c[0] <= 5]
+    if est:
+        span, d, old_stars = max(est)
+        delta = int(stars_now) - old_stars
+        if delta >= 0:
+            return {'weeklyDelta': int(round(delta * 7.0 / span)), 'deltaDays': span, 'deltaRaw': delta, 'deltaEst': True}
+    return {'weeklyDelta': old.get('weeklyDelta'), 'deltaDays': old.get('deltaDays') or 0,
+            'deltaRaw': old.get('deltaRaw'), 'deltaEst': bool(old.get('deltaEst'))}
 
 
 # ------------------------------------------------------------------ main
@@ -627,7 +640,8 @@ def main():
                 'updated': date10(g.get('pushedAt') or r.get('pushed_at')),
                 'pushedAt': g.get('pushedAt') or r.get('pushed_at') or '',
                 '_pushedAt': g.get('pushedAt') or r.get('pushed_at') or '',
-                'weeklyDelta': None, 'deltaDays': 0, 'firstSeen': TODAY_S, 'archived': False,
+                'weeklyDelta': None, 'deltaDays': 0, 'deltaRaw': None, 'deltaEst': False,
+                'firstSeen': TODAY_S, 'archived': False,
             }
             repo_to_id[key] = aid
             new_ids.append(aid)
@@ -638,9 +652,11 @@ def main():
     # 3) 周增 + 今日快照
     for aid, a in s_apps.items():
         l = l_apps.setdefault(aid, {})
-        d, days = weekly_delta(aid, l.get('stars') or 0, a.get('created'), starhist, l.get('weeklyDelta'), l.get('deltaDays') or 0)
-        l['weeklyDelta'] = d
-        l['deltaDays'] = days
+        upd = weekly_delta(aid, l.get('stars') or 0, a.get('created'), starhist, l)
+        l['weeklyDelta'] = upd['weeklyDelta']
+        l['deltaDays'] = upd['deltaDays']
+        l['deltaRaw'] = upd['deltaRaw']
+        l['deltaEst'] = upd['deltaEst']
         if not l.get('firstSeen'):
             l['firstSeen'] = ''
     today_snap = starhist.setdefault(TODAY_S, {})
@@ -657,9 +673,11 @@ def main():
     for aid, s in s_apps.items():
         l = l_apps.get(aid) or {}
         a = dict(s)
-        for k in ('stars', 'forks', 'updated', 'weeklyDelta', 'deltaDays', 'firstSeen'):
+        for k in ('stars', 'forks', 'updated', 'weeklyDelta', 'deltaDays', 'deltaRaw', 'deltaEst', 'firstSeen'):
             if k in l and l[k] is not None:
                 a[k] = l[k]
+        if 'deltaEst' not in a:
+            a['deltaEst'] = False
         a['release'] = releases.get(aid) or {}
         a['rankTotal'] = 0
         apps.append(a)
@@ -680,7 +698,8 @@ def main():
     stats = {
         'total': len(apps), 'curated': len(apps) - len(com), 'community': len(com),
         'withWeekly': sum(1 for a in apps if a.get('weeklyDelta') is not None),
-        'weeklyMethod': 'GitHub 星标快照 7 天差分（每 6 小时自动刷新）',
+        'withWeeklyEst': sum(1 for a in apps if a.get('weeklyDelta') is not None and a.get('deltaEst')),
+        'weeklyMethod': 'GitHub 星标日快照差分（7 天窗口；不足 6 天时按日均折算并标注）',
         'withFingerprint': sum(1 for a in com if (a.get('release') or {}).get('sha256')),
         'withNotes': sum(1 for a in com if (a.get('release') or {}).get('notes')),
         'withReadme': sum(1 for a in com if a.get('readmeHtml')),
