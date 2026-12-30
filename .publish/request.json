@@ -1,1 +1,6 @@
-{"url": "https://aka.doubaocdn.com/s/ayjROnphIl", "sha256": "652bb609df92cfdaa1f70ffe552a548bfe8ebcce6464c30413f5dac6ffe0d14d", "note": "v2.5.0 update.json + catalog 1089 apps (auto-refresh live data)", "base_sha": "318a64f47577c764e8aebf6f7c68fac988609d32"}
+{
+  "url": "https://aka.doubaocdn.com/s/t70X60v21A",
+  "sha256": "6d93a85e6f9680b8577d98664e894e76258803fd14caccc35b0bc95c053cc5",
+  "note": "v2.5.1 update.json + catalog 1092 apps (weekly delta est 5d, package in light index)",
+  "base_sha": "8e9fc51619e0064cf0af89787b0a5219048a2498"
+}
