@@ -1,0 +1,81 @@
+name: refresh-feed
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'   # 每 6 小时（UTC 00:17 / 06:17 / 12:17 / 18:17 = 北京 08:17 / 14:17 / 20:17 / 02:17）
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-feed
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Prepare signing key
+        env:
+          YX_SIGN_PRIV: ${{ secrets.YX_SIGN_PRIV }}
+        run: |
+          set -euo pipefail
+          if [ -z "${YX_SIGN_PRIV:-}" ]; then echo "missing secret YX_SIGN_PRIV"; exit 1; fi
+          umask 077
+          printf '%s' "$YX_SIGN_PRIV" > /tmp/yx_sign_priv.pem
+          chmod 600 /tmp/yx_sign_priv.pem
+          head -1 /tmp/yx_sign_priv.pem
+
+      - name: Refresh feed (GraphQL + Search + sign catalog)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          YX_SIGN_KEY_PATH: /tmp/yx_sign_priv.pem
+        run: |
+          set -euo pipefail
+          python3 pipeline/feed_refresh.py
+
+      - name: Commit state to main
+        run: |
+          set -euo pipefail
+          git config user.name 'yuanxuan-bot'
+          git config user.email 'bot@users.noreply.github.com'
+          git add -A state catalog live.json
+          if git diff --cached --quiet; then
+            echo 'state unchanged'
+          else
+            git commit -m "chore: auto refresh $(date -u +%FT%TZ)"
+            git push origin HEAD:main
+          fi
+
+      - name: Publish live branch (orphan, force-push)
+        run: |
+          set -euo pipefail
+          git checkout --orphan live-new
+          git rm -rf -q --cached .
+          git add -f catalog update.json live.json
+          git commit -q -m "live: $(date -u +%FT%TZ)"
+          echo "live tree files: $(git ls-files | wc -l)"
+          git push -f origin HEAD:refs/heads/live
+
+      - name: Purge jsDelivr @live
+        run: |
+          for f in catalog/manifest.json catalog/index.json catalog/d00.json catalog/d01.json catalog/d02.json catalog/d03.json catalog/d04.json catalog/d05.json catalog/d06.json catalog/d07.json catalog/d08.json catalog/d09.json catalog/d10.json catalog/d11.json update.json live.json; do
+            curl -s -m 20 "https://purge.jsdelivr.net/gh/whjytmm996/yuanxuan-feed@live/$f" > /dev/null || true
+          done
+          echo purged
+
+      - name: Cleanup key
+        if: always()
+        run: rm -f /tmp/yx_sign_priv.pem
