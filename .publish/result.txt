@@ -1,1 +1,1 @@
-FAIL 2026-12-30T13:26:33Z | fetch https://aka.doubaocdn.com/s/ayjROnphIl curl: (55) OpenSSL SSL_read: OpenSSL/3.5.5: error:0A000126:SSL routines::unexpected eof while reading, errno 0 http=302 bytes=0 sha256sum: /tmp/bundle.tgz: No such file or directory 
+OK 2026-12-30T13:27:35Z
