@@ -56,6 +56,7 @@ jobs:
             echo 'state unchanged'
           else
             git commit -m "chore: auto refresh $(date -u +%FT%TZ)"
+            git pull --rebase origin main
             git push origin HEAD:main
           fi
 
